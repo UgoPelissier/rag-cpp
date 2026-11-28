@@ -1,0 +1,11 @@
+psycopg[binary]
+pgvector
+numpy
+sentence-transformers
+datasets
+fastapi
+uvicorn
+openai
+python-dotenv
+mcp            # bonus
+langfuse       # bonus
