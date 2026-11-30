@@ -1,0 +1,6 @@
+[
+  {"question": "Que prévoit l'article 63-1 ?", "attendus": ["63-1"], "type": "numero"},
+  {"question": "Quels droits doit-on faire connaître à quelqu'un qui vient d'être placé en garde à vue ?",
+   "attendus": ["63-1"], "type": "paraphrase"},
+  {"question": "délai de prescription de l'action publique pour un délit", "attendus": ["8"], "type": "mots_cles"}
+]

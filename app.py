@@ -1,0 +1,75 @@
+import os
+import re
+from contextlib import asynccontextmanager
+import psycopg
+from pgvector.psycopg import register_vector
+from fastapi import FastAPI
+from pydantic import BaseModel, Field
+from openai import OpenAI
+from sentence_transformers import SentenceTransformer
+from dotenv import load_dotenv
+from search import search
+
+load_dotenv()
+etat: dict = {}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    etat["conn"] = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True)
+    register_vector(etat["conn"])
+    etat["model"] = SentenceTransformer("BAAI/bge-m3")
+    etat["llm"] = OpenAI(
+        base_url=os.environ["LLM_BASE_URL"], api_key=os.environ["LLM_API_KEY"]
+    )
+    yield
+    etat["conn"].close()
+
+
+app = FastAPI(title="RAG Code de procédure pénale", lifespan=lifespan)
+
+SYSTEM = (
+    "Tu aides des agents du ministère de la Justice. Réponds en français, uniquement à partir "
+    "des articles fournis. Après chaque affirmation, cite l'article sous la forme [art. X]. "
+    "Si les articles ne permettent pas de répondre, dis-le clairement au lieu de deviner."
+)
+CIT_RE = re.compile(r"\[art\.\s*([\d-]+)\]")
+
+
+class Question(BaseModel):
+    question: str
+    k: int = Field(5, ge=1, le=20)
+    mode: str = "hybrid"
+
+
+@app.post("/search")
+def route_search(q: Question):
+    return search(etat["conn"], etat["model"], q.question, q.mode, q.k)
+
+
+@app.post("/ask")
+def ask(q: Question):
+    articles = search(etat["conn"], etat["model"], q.question, q.mode, q.k)
+    contexte = "\n\n".join(f"[art. {a['num']}]\n{a['texte']}" for a in articles)
+    rep = etat["llm"].chat.completions.create(
+        model=os.environ["LLM_MODEL"],
+        temperature=0.1,
+        messages=[
+            {"role": "system", "content": SYSTEM},
+            {
+                "role": "user",
+                "content": f"Articles :\n{contexte}\n\nQuestion : {q.question}",
+            },
+        ],
+    )
+    reponse = rep.choices[0].message.content
+    recuperes = {a["num"] for a in articles}
+    cites = set(CIT_RE.findall(reponse))
+    return {
+        "reponse": reponse,
+        "articles_cites": sorted(cites & recuperes),
+        "citations_invalides": sorted(
+            cites - recuperes
+        ),  # garde-fou : article cité mais pas fourni
+        "articles_recuperes": [a["num"] for a in articles],
+    }
