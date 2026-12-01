@@ -1,6 +1,7 @@
 import os
 import re
 from contextlib import asynccontextmanager
+from typing import Literal
 import psycopg
 from pgvector.psycopg import register_vector
 from fastapi import FastAPI, HTTPException
@@ -39,7 +40,7 @@ CIT_RE = re.compile(r"\[art\.\s*([\d-]+)\]")
 class Question(BaseModel):
     question: str
     k: int = Field(5, ge=1, le=20)
-    : str = "hybrid"
+    mode: Literal["lexical", "vector", "hybrid"] = "hybrid"
 
 
 @app.post("/search")
