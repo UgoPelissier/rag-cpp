@@ -58,37 +58,15 @@ curl -X POST http://localhost:8000/ask -H "Content-Type: application/json" \
 
 ## Évaluation de la recherche
 
-Jeu de test : <!-- À COMPLÉTER : nombre --> questions écrites à la main, avec l'article attendu vérifié dans le texte, réparties en trois types :
+Jeu de test : 18 questions écrites à la main, avec l'article attendu vérifié dans le texte, réparties en trois types (5 numero, 8 paraphrase, 5 mots_cles) :
 - **numero** : la question cite un numéro d'article (« Que prévoit l'article 63-1 ? ») ;
 - **paraphrase** : la question est formulée sans reprendre les mots de l'article ;
 - **mots_cles** : la question utilise les termes juridiques de l'article.
 
 Métriques : **recall@5** (part des questions dont un article attendu figure dans les 5 premiers résultats, ceux qu'on donne au LLM) et **MRR** (moyenne de 1 / rang du premier article attendu).
 
-<!-- À COMPLÉTER avec la sortie de python eval/eval.py -->
-
 | Mode | recall@5 | MRR | numero | paraphrase | mots_cles |
 |---|---|---|---|---|---|
-| Lexicale | | | | | |
-| Vectorielle | | | | | |
-| Hybride (RRF) | | | | | |
-
-## Ce que j'ai observé
-
-- **Le plein texte de Postgres coupe les numéros d'articles.** `to_tsvector('french', 'article 63-1')` donne les tokens `63` et `-1` : le tiret est lu comme un signe moins.
-- **Le numéro d'un article n'apparaît pas dans son propre texte.** La recherche plein texte ne peut donc pas trouver l'article 63-1 par son numéro, seulement les articles qui le citent. D'où la correspondance exacte sur la colonne `num`.
-- **`plainto_tsquery` relie tous les mots par un ET.** Sur une question en langage naturel (« Quels droits pour une personne placée en garde à vue ? »), aucune phrase ne contient tous les termes, y compris « quel » : 0 résultat. La requête est réécrite en OU et classée par `ts_rank_cd`.
-- **La racinisation crée des faux positifs.** « garder » et « garde » ont la même racine (`gard`) : une phrase sur le droit de garder le silence remonte sur une question de garde à vue.
-- **La recherche vectorielle renvoie toujours k résultats**, même quand aucun n'est pertinent : elle ne sait pas dire « rien trouvé ».
-- <!-- À COMPLÉTER : ce que montrent les échecs de eval.py (articles voisins confondus, articles longs, etc.) -->
-- <!-- À COMPLÉTER : comportement du LLM (format des citations, citations invalides, question hors corpus, latence) -->
-
-## Limites et suites
-
-- **Jeu de test petit et écrit par moi** : un écart d'une question change le recall de plusieurs points. Il faudrait des questions réelles, annotées par des greffiers ou des magistrats.
-- **Génération non évaluée** : seule la recherche est mesurée. Piste : vérifier la fidélité de chaque affirmation à l'article cité, avec des contrôles automatiques et un LLM-as-a-judge calibré sur des annotations humaines.
-- **Pas de re-ranking** : un cross-encoder (`BAAI/bge-reranker-v2-m3`) sur les 20 premiers candidats devrait améliorer le MRR.
-- **Articles longs** : un seul vecteur par article dilue le sens des articles qui traitent de plusieurs sujets.
-- **Versions dans le temps** : seules les versions en vigueur sont indexées, alors que la loi applicable dépend souvent de la date des faits.
-- **Corpus limité** au titre préliminaire et au livre Ier de la partie législative.
-- **Pas prêt pour la production** : une seule connexion à la base (pas de pool), pas de gestion des erreurs ni de délai maximum pour le LLM, pas de streaming, pas d'authentification ni de cloisonnement des documents par droits d'accès, pas d'observabilité (traces, coûts, retours utilisateurs).
+| Lexicale | 0.44 | 0.42 | 5/5 | 1/8 | 2/5 |
+| Vectorielle | 0.89 | 0.65 | 3/5 | 8/8 | 5/5 |
+| Hybride (RRF) | 0.83 | 0.57 | 5/5 | 5/8 | 5/5 |
