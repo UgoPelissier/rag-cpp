@@ -1,6 +1,30 @@
 [
   {"question": "Que prévoit l'article 63-1 ?", "attendus": ["63-1"], "type": "numero"},
+  {"question": "Que dit l'article 171 ?", "attendus": ["171"], "type": "numero"},
+  {"question": "Que prévoit l'article 144 du code de procédure pénale ?", "attendus": ["144"], "type": "numero"},
+  {"question": "Quel est le contenu de l'article 41-1 ?", "attendus": ["41-1"], "type": "numero"},
+  {"question": "Article 78-2", "attendus": ["78-2"], "type": "numero"},
+
   {"question": "Quels droits doit-on faire connaître à quelqu'un qui vient d'être placé en garde à vue ?",
    "attendus": ["63-1"], "type": "paraphrase"},
-  {"question": "délai de prescription de l'action publique pour un délit", "attendus": ["8"], "type": "mots_cles"}
+  {"question": "Combien de temps la police peut-elle retenir un suspect avant de devoir demander une prolongation ?",
+   "attendus": ["63"], "type": "paraphrase"},
+  {"question": "Une personne retenue au commissariat peut-elle faire avertir sa famille ou son employeur ?",
+   "attendus": ["63-2"], "type": "paraphrase"},
+  {"question": "Un suspect retenu par les policiers a-t-il le droit de se faire examiner par un docteur ?",
+   "attendus": ["63-3"], "type": "paraphrase"},
+  {"question": "Une personne interrogée sans être retenue peut-elle partir quand elle le souhaite ?",
+   "attendus": ["61-1"], "type": "paraphrase"},
+  {"question": "Que doit faire un agent public qui découvre une infraction dans l'exercice de ses missions ?",
+   "attendus": ["40"], "type": "paraphrase"},
+  {"question": "Que se passe-t-il quand on retrouve le corps d'une personne morte dans des circonstances inexpliquées ?",
+   "attendus": ["74"], "type": "paraphrase"},
+  {"question": "Qui peut demander à être indemnisé du préjudice causé par une infraction ?",
+   "attendus": ["2"], "type": "paraphrase"},
+
+  {"question": "délai de prescription de l'action publique pour un délit", "attendus": ["8"], "type": "mots_cles"},
+  {"question": "prescription action publique crimes vingt années", "attendus": ["7"], "type": "mots_cles"},
+  {"question": "plainte avec constitution de partie civile devant le juge d'instruction", "attendus": ["85"], "type": "mots_cles"},
+  {"question": "durée entretien avocat garde à vue trente minutes", "attendus": ["63-4"], "type": "mots_cles"},
+  {"question": "interception correspondances communications électroniques juge d'instruction", "attendus": ["100"], "type": "mots_cles"}
 ]
