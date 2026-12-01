@@ -3,9 +3,9 @@ import re
 from contextlib import asynccontextmanager
 import psycopg
 from pgvector.psycopg import register_vector
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from openai import OpenAI
+from openai import OpenAI, APIConnectionError, APIError
 from sentence_transformers import SentenceTransformer
 from dotenv import load_dotenv
 from search import search
@@ -39,7 +39,7 @@ CIT_RE = re.compile(r"\[art\.\s*([\d-]+)\]")
 class Question(BaseModel):
     question: str
     k: int = Field(5, ge=1, le=20)
-    mode: str = "hybrid"
+    : str = "hybrid"
 
 
 @app.post("/search")
@@ -51,18 +51,25 @@ def route_search(q: Question):
 def ask(q: Question):
     articles = search(etat["conn"], etat["model"], q.question, q.mode, q.k)
     contexte = "\n\n".join(f"[art. {a['num']}]\n{a['texte']}" for a in articles)
-    rep = etat["llm"].chat.completions.create(
-        model=os.environ["LLM_MODEL"],
-        temperature=0.1,
-        messages=[
-            {"role": "system", "content": SYSTEM},
-            {
-                "role": "user",
-                "content": f"Articles :\n{contexte}\n\nQuestion : {q.question}",
-            },
-        ],
-    )
-    reponse = rep.choices[0].message.content
+    try:
+        rep = etat["llm"].chat.completions.create(
+            model=os.environ["LLM_MODEL"],
+            temperature=0.1,
+            messages=[
+                {"role": "system", "content": SYSTEM},
+                {
+                    "role": "user",
+                    "content": f"Articles :\n{contexte}\n\nQuestion : {q.question}",
+                },
+            ],
+        )
+    except APIConnectionError as e:  # Ollama arrêté, réseau, timeout
+        raise HTTPException(503, f"LLM injoignable : {e}") from e
+    except APIError as e:  # erreur renvoyée par le serveur LLM (modèle absent, 4xx/5xx…)
+        raise HTTPException(502, f"Erreur du LLM : {e}") from e
+    reponse = rep.choices[0].message.content if rep.choices else None
+    if not reponse or not reponse.strip():
+        raise HTTPException(502, "Le LLM a renvoyé une réponse vide")
     recuperes = {a["num"] for a in articles}
     cites = set(CIT_RE.findall(reponse))
     return {
