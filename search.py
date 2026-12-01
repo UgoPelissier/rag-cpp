@@ -54,8 +54,10 @@ def search(conn, model, question: str, mode: str = "hybrid", k: int = 5) -> list
         ids = lexical(conn, question)
     elif mode == "vector":
         ids = vector(conn, model, question)
-    else:
+    elif mode == "hybrid":
         ids = rrf([lexical(conn, question), vector(conn, model, question)])
+    else:
+        raise ValueError(f"mode inconnu {mode!r}")
     ids = ids[:k]
     if not ids:
         return []
