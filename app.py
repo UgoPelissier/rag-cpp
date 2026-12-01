@@ -2,13 +2,15 @@ import os
 import re
 from contextlib import asynccontextmanager
 from typing import Literal
+
 import psycopg
-from pgvector.psycopg import register_vector
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
-from openai import OpenAI, APIConnectionError, APIError
-from sentence_transformers import SentenceTransformer
 from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from openai import APIConnectionError, APIError, OpenAI
+from pgvector.psycopg import register_vector
+from pydantic import BaseModel, Field
+from sentence_transformers import SentenceTransformer
+
 from search import search
 
 load_dotenv()

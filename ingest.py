@@ -1,10 +1,11 @@
 import os
 import re
+
 import psycopg
-from pgvector.psycopg import register_vector
 from datasets import load_dataset
-from sentence_transformers import SentenceTransformer
 from dotenv import load_dotenv
+from pgvector.psycopg import register_vector
+from sentence_transformers import SentenceTransformer
 
 load_dotenv()
 

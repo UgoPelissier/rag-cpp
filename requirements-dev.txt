@@ -1,0 +1,12 @@
+# Dépendances des tests et de la CI. Volontairement sans sentence-transformers
+# ni torch : les tests simulent le modèle d'embeddings (voir tests/conftest.py).
+fastapi
+httpx
+numpy
+openai
+pgvector
+psycopg[binary]
+pydantic
+python-dotenv
+pytest
+ruff==0.17.6

@@ -32,6 +32,8 @@ Question ──► recherche lexicale (Postgres full-text + numéro exact) ─�
 ├── eval/
 │   ├── questions.json   # jeu de test : question, articles attendus, type
 │   └── eval.py          # recall@5, MRR et échecs par mode de recherche
+├── tests/               # tests unitaires, API et intégration Postgres (pytest)
+└── .github/workflows/   # CI : ruff + pytest avec un service Postgres/pgvector
 ```
 
 ## Lancer le projet
@@ -55,6 +57,17 @@ Exemple :
 curl -X POST http://localhost:8000/ask -H "Content-Type: application/json" \
      -d '{"question": "Quels droits pour une personne placée en garde à vue ?"}'
 ```
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest                                          # tests unitaires et API (sans base)
+TEST_DATABASE_URL=postgresql://rag:rag@localhost:5432/rag pytest   # + intégration Postgres
+ruff check .
+```
+
+Les tests simulent le LLM et le modèle d'embeddings : ni Ollama, ni bge-m3, ni torch ne sont nécessaires. Les tests d'intégration créent leurs tables dans un schéma temporaire, supprimé à la fin, et peuvent donc tourner sur la base de développement. La CI GitHub Actions lance `ruff check` puis `pytest` (Python 3.11 et 3.12) à chaque push sur `main` et sur chaque pull request.
 
 ## Évaluation de la recherche
 

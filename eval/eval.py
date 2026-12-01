@@ -2,10 +2,11 @@ import json
 import os
 import sys
 from collections import defaultdict
+
 import psycopg
+from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
 from sentence_transformers import SentenceTransformer
-from dotenv import load_dotenv
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -13,7 +14,8 @@ from search import search
 
 load_dotenv()
 K = 5
-questions = json.load(open(os.path.join(os.path.dirname(__file__), "questions.json")))
+with open(os.path.join(os.path.dirname(__file__), "questions.json")) as f:
+    questions = json.load(f)
 conn = psycopg.connect(os.environ["DATABASE_URL"])
 register_vector(conn)
 model = SentenceTransformer("BAAI/bge-m3")

@@ -1,4 +1,5 @@
 import re
+
 import numpy as np
 
 # « article 63-1 », « art. 706-73 », « l'article 144 »…
