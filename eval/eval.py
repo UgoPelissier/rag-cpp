@@ -6,9 +6,10 @@ import psycopg
 from pgvector.psycopg import register_vector
 from sentence_transformers import SentenceTransformer
 from dotenv import load_dotenv
-from search import search
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from search import search
 
 load_dotenv()
 K = 5
