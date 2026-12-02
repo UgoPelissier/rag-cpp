@@ -2,7 +2,7 @@
 
 import pytest
 
-from search import ART_RE, rrf, search
+from search import ART_RE, contexte_court, rrf, search
 
 
 @pytest.mark.parametrize(
@@ -37,3 +37,33 @@ def test_rrf_listes_vides():
 def test_search_mode_inconnu():
     with pytest.raises(ValueError, match="mode inconnu"):
         search(conn=None, model=None, question="q", mode="nimporte")
+
+
+# --- contexte_court (texte noté par le reranker) ------------------------------------
+
+CONTEXTE = (
+    "Partie législative &gt; Livre Ier : De la conduite de la politique pénale &gt; "
+    "Titre II : Des enquêtes et des contrôles d'identité &gt; "
+    "Chapitre Ier : Des crimes et des délits flagrants"
+)
+
+
+def test_contexte_court_garde_les_deux_derniers_niveaux_decodes():
+    assert contexte_court(CONTEXTE) == (
+        "Titre II : Des enquêtes et des contrôles d'identité > "
+        "Chapitre Ier : Des crimes et des délits flagrants"
+    )
+
+
+def test_contexte_court_nombre_de_niveaux():
+    assert contexte_court(CONTEXTE, niveaux=1) == "Chapitre Ier : Des crimes et des délits flagrants"
+    assert contexte_court(CONTEXTE, niveaux=10).startswith("Partie législative > Livre Ier")
+
+
+@pytest.mark.parametrize("vide", [None, ""])
+def test_contexte_court_vide(vide):
+    assert contexte_court(vide) == ""
+
+
+def test_contexte_court_un_seul_niveau_et_autres_entites():
+    assert contexte_court("Titre III : Poursuites &amp; jugement") == "Titre III : Poursuites & jugement"
