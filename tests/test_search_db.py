@@ -6,6 +6,7 @@ Les embeddings sont simulés (un vecteur de base par article) pour ne pas charge
 """
 
 import os
+import re
 import uuid
 from pathlib import Path
 
@@ -32,7 +33,9 @@ ARTICLES = [
       "un proche."), 1),
     ("8", "De l'action publique",
      "L'action publique des délits se prescrit par six années révolues.", 2),
-    ("74", "Des crimes et délits flagrants",
+    # Contexte réaliste (plusieurs niveaux, entités HTML) pour tester le texte noté
+    ("74", ("Partie législative &gt; Titre II : Des enquêtes &gt; "
+            "Chapitre Ier : Des crimes et délits flagrants"),
      ("En cas de découverte d'un cadavre, l'officier de police judiciaire avise "
       "immédiatement le procureur de la République."), 3),
     ("40", "Des attributions du procureur",
@@ -55,6 +58,19 @@ class FakeModel:
 
     def encode(self, texte, normalize_embeddings=True):
         return axe(self.axes.get(texte, 10))
+
+
+class FakeReranker:
+    """Remplace CrossEncoder : score fixé par numéro d'article, lu dans le texte noté."""
+
+    def __init__(self, scores: dict[str, float]):
+        self.scores = scores
+        self.appels: list[tuple[list, int]] = []
+
+    def predict(self, paires, batch_size=32):
+        self.appels.append((paires, batch_size))
+        nums = [re.match(r"Article (\S+)\. ", texte).group(1) for _, texte in paires]
+        return np.array([self.scores.get(n, 0.0) for n in nums])
 
 
 @pytest.fixture(scope="module")
@@ -130,13 +146,13 @@ def test_search_hybride_combine_les_deux(conn):
     # Lexical ne trouve que 8 (par son numéro), vectoriel met 74 en tête puis tous
     # les autres : 8 cumule les deux listes et passe devant, 74 suit.
     q = "art. 8"
-    res = search(conn, FakeModel({q: 3}), q, mode="hybrid", k=2)
+    res = search(conn, FakeModel({q: 3}), q, mode="hybrid", k_rerank=2)
     assert [a["num"] for a in res] == ["8", "74"]
 
 
 def test_search_renvoie_les_champs_dans_l_ordre(conn):
     q = "découverte d'un cadavre"
-    res = search(conn, FakeModel({q: 3}), q, mode="hybrid", k=3)
+    res = search(conn, FakeModel({q: 3}), q, mode="hybrid", k_rerank=3)
     assert len(res) == 3
     assert res[0]["num"] == "74"
     assert set(res[0]) == {"num", "contexte", "texte"}
@@ -145,3 +161,67 @@ def test_search_renvoie_les_champs_dans_l_ordre(conn):
 
 def test_search_lexical_sans_resultat(conn):
     assert search(conn, FakeModel({}), "xyzzy", mode="lexical") == []
+
+
+# --- search avec reranking -------------------------------------------------------------
+
+Q = "découverte d'un cadavre"  # sans reranking : 74 en tête
+
+
+def chercher(conn, reranker=None, **kw):
+    return [a["num"] for a in search(conn, FakeModel({Q: 3}), Q, reranker=reranker, **kw)]
+
+
+def test_sans_reranker_k_rerank_coupe_sans_reordonner(conn):
+    tous = chercher(conn, k_search=5, k_rerank=5)
+    assert tous[0] == "74"
+    assert chercher(conn, k_search=5, k_rerank=2) == tous[:2]
+
+
+def test_rerank_reordonne_par_score_decroissant(conn):
+    reranker = FakeReranker({"40": 3.0, "8": 2.0, "74": 1.0})
+    assert chercher(conn, reranker, k_search=5, k_rerank=3) == ["40", "8", "74"]
+
+
+def test_rerank_coupe_a_k_rerank(conn):
+    reranker = FakeReranker({"40": 3.0, "8": 2.0})
+    assert chercher(conn, reranker, k_search=5, k_rerank=1) == ["40"]
+
+
+def test_rerank_ne_note_que_les_k_search_premiers_candidats(conn):
+    tous = chercher(conn, k_search=5, k_rerank=5)
+    candidats, exclu = tous[:3], tous[4]
+    # exclu a le meilleur score mais n'est pas parmi les 3 candidats : il ne doit pas sortir
+    reranker = FakeReranker({exclu: 9.0, candidats[2]: 1.0})
+    res = chercher(conn, reranker, k_search=3, k_rerank=3)
+    ((paires, _),) = reranker.appels
+    assert len(paires) == 3
+    assert exclu not in res
+    assert res[0] == candidats[2]
+    assert sorted(res) == sorted(candidats)
+
+
+def test_rerank_texte_note_numero_contexte_court_et_texte(conn):
+    reranker = FakeReranker({})
+    chercher(conn, reranker, k_search=5, k_rerank=5)
+    ((paires, _),) = reranker.appels
+    textes = {re.match(r"Article (\S+)\. ", t).group(1): (q, t) for q, t in paires}
+    question, texte = textes["74"]
+    assert question == Q
+    assert texte == (
+        "Article 74. Titre II : Des enquêtes > Chapitre Ier : Des crimes et délits flagrants\n"
+        "En cas de découverte d'un cadavre, l'officier de police judiciaire avise "
+        "immédiatement le procureur de la République."
+    )
+
+
+def test_rerank_transmet_batch_size(conn):
+    reranker = FakeReranker({})
+    chercher(conn, reranker, k_search=5, k_rerank=2, batch_size=2)
+    assert [b for _, b in reranker.appels] == [2]
+
+
+def test_rerank_sans_candidat_n_appelle_pas_le_modele(conn):
+    reranker = FakeReranker({})
+    assert search(conn, FakeModel({}), "xyzzy", mode="lexical", reranker=reranker) == []
+    assert reranker.appels == []

@@ -10,6 +10,7 @@ from openai import APIConnectionError, APIStatusError
 import app as appmod
 
 ARTICLES = [{"num": "63-1", "texte": "..."}, {"num": "63", "texte": "..."}]
+RERANKER = object()  # tient lieu du CrossEncoder chargé dans le lifespan
 
 
 class FakeLLM:
@@ -34,12 +35,12 @@ def client(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "test-model")
     appels_search = []
 
-    def fake_search(conn, model, question, mode, k):
-        appels_search.append({"question": question, "mode": mode, "k": k})
-        return ARTICLES[:k]
+    def fake_search(**kwargs):
+        appels_search.append(kwargs)
+        return ARTICLES[: kwargs["k_rerank"]]
 
     monkeypatch.setattr(appmod, "search", fake_search)
-    monkeypatch.setattr(appmod, "etat", {"conn": None, "model": None})
+    monkeypatch.setattr(appmod, "etat", {"conn": None, "model": None, "reranker": RERANKER})
     # Sans « with » : le lifespan (Postgres, bge-m3) n'est pas exécuté
     c = TestClient(appmod.app)
     c.appels_search = appels_search
@@ -58,7 +59,10 @@ def test_search_valeurs_par_defaut(client):
     r = client.post("/search", json={"question": "q"})
     assert r.status_code == 200
     assert [a["num"] for a in r.json()] == ["63-1", "63"]
-    assert client.appels_search == [{"question": "q", "mode": "hybrid", "k": 5}]
+    (appel,) = client.appels_search
+    assert appel["question"] == "q" and appel["mode"] == "hybrid"
+    assert appel["k_rerank"] == 5 and appel["k_search"] == 10
+    assert appel["reranker"] is None  # reranking désactivé par défaut
 
 
 @pytest.mark.parametrize("mode", ["lexical", "vector", "hybrid"])
@@ -73,11 +77,56 @@ def test_search_modes_valides(client, mode):
         {"question": "q", "mode": "nimporte"},
         {"question": "q", "k": 0},
         {"question": "q", "k": 21},
+        {"question": "q", "k_candidats": 0},
+        {"question": "q", "k_candidats": 21},
+        {"question": "q", "k": 8, "k_candidats": 5},  # k_candidats < k
+        {"question": "q", "mode": "lexical", "cross_encoder_reranking": True},
+        {"question": "q", "mode": "vector", "cross_encoder_reranking": True},
         {},
     ],
 )
 def test_search_entrees_invalides(client, body):
     assert client.post("/search", json=body).status_code == 422
+
+
+# --- reranking -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("route", ["/search", "/ask"])
+def test_reranking_active_transmet_le_reranker(client, route):
+    appmod.etat["llm"] = FakeLLM("ok")
+    body = {"question": "q", "cross_encoder_reranking": True, "k": 2, "k_candidats": 15}
+    assert client.post(route, json=body).status_code == 200
+    (appel,) = client.appels_search
+    assert appel["reranker"] is RERANKER
+    assert appel["mode"] == "hybrid"
+    assert appel["k_search"] == 15 and appel["k_rerank"] == 2
+    assert appel["batch_size"] == appmod.BATCH_SIZE
+
+
+@pytest.mark.parametrize("route", ["/search", "/ask"])
+def test_reranking_desactive_ne_transmet_pas_le_reranker(client, route):
+    appmod.etat["llm"] = FakeLLM("ok")
+    body = {"question": "q", "cross_encoder_reranking": False, "k_candidats": 15}
+    assert client.post(route, json=body).status_code == 200
+    (appel,) = client.appels_search
+    assert appel["reranker"] is None
+    assert appel["k_search"] == 15 and appel["k_rerank"] == 5
+
+
+def test_reranking_hors_hybride_message_explicite(client):
+    r = client.post(
+        "/search", json={"question": "q", "mode": "vector", "cross_encoder_reranking": True}
+    )
+    assert r.status_code == 422
+    assert "mode hybrid" in r.json()["detail"][0]["msg"]
+    assert client.appels_search == []
+
+
+def test_k_candidats_inferieur_a_k_message_explicite(client):
+    r = client.post("/search", json={"question": "q", "k": 8, "k_candidats": 5})
+    assert r.status_code == 422
+    assert "k_candidats (5) doit être ≥ k (8)" in r.json()["detail"][0]["msg"]
 
 
 # --- /ask : cas nominal --------------------------------------------------------

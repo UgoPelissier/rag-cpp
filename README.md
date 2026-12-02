@@ -1,12 +1,12 @@
 # RAG hybride sur le Code de procédure pénale
 
-Prototype de recherche et de réponse sur le Code de procédure pénale : on pose une question en langage naturel, le système retrouve les articles pertinents et un LLM local rédige une réponse qui cite ses sources. L'objectif est de comparer trois méthodes de recherche (lexicale, vectorielle, hybride) sur un jeu de test, et d'en analyser les erreurs.
+Prototype de recherche et de réponse sur le Code de procédure pénale : on pose une question en langage naturel, le système retrouve les articles pertinents et un LLM local rédige une réponse qui cite ses sources. L'objectif est de comparer trois méthodes de recherche (lexicale, vectorielle, hybride), avec ou sans reranking par cross-encoder, sur un jeu de test, et d'en analyser les erreurs.
 
 ## Architecture
 
 ```
 Question ──► recherche lexicale (Postgres full-text + numéro exact) ─┐
-         └─► recherche vectorielle (bge-m3 + pgvector) ──────────────┴─► fusion RRF ─► top 5 ─► LLM ─► réponse + citations vérifiées
+         └─► recherche vectorielle (bge-m3 + pgvector) ──────────────┴─► fusion RRF ─► top 10 ─► reranking cross-encoder (optionnel) ─► top 5 ─► LLM ─► réponse + citations vérifiées
 ```
 
 - **Corpus** : articles en vigueur de la partie législative du Code de procédure pénale (titre préliminaire et livre Ier, articles 1 à 230), issus du jeu de données [`louisbrulenaudet/code-procedure-penale`](https://huggingface.co/datasets/louisbrulenaudet/code-procedure-penale) (export Légifrance, licence Apache-2.0).
@@ -17,9 +17,10 @@ Question ──► recherche lexicale (Postgres full-text + numéro exact) ─�
   - lexicale : correspondance exacte sur le numéro d'article cité dans la question, puis recherche plein texte en OU classée par `ts_rank_cd` ;
   - vectorielle : plus proches voisins par distance cosinus ;
   - fusion par Reciprocal Rank Fusion (k = 60).
+- **Reranking (optionnel, mode hybride uniquement)** : le cross-encoder [`BAAI/bge-reranker-v2-m3`](https://huggingface.co/BAAI/bge-reranker-v2-m3) note chaque paire (question, article) parmi les 10 meilleurs candidats de la recherche hybride et garde les 5 premiers. Le texte noté est `Article N. <deux derniers niveaux de titres>` suivi du texte de l'article : le numéro, absent du texte lui-même, permet de reconnaître les questions qui citent un article. Chargé en float16 (environ 1,1 Go de mémoire GPU), entrées tronquées à 512 tokens, lots de 4 paires.
 - **Génération** : LLM local via [Ollama](https://ollama.com), appelé au format d'API compatible OpenAI (changer de fournisseur revient à changer `LLM_BASE_URL`). Température 0,1 ; le prompt impose de citer au format `[art. X]` et autorise à répondre « je ne sais pas ».
 - **Garde-fou** : chaque article cité dans la réponse est comparé aux articles réellement fournis au LLM ; les citations hors contexte sont signalées dans `citations_invalides`.
-- **API** : FastAPI, avec `/search` (recherche seule) et `/ask` (recherche + réponse).
+- **API** : FastAPI, avec `/search` (recherche seule) et `/ask` (recherche + réponse). Paramètres : `question`, `mode` (`lexical`, `vector` ou `hybrid`, par défaut), `k` (articles renvoyés, 5 par défaut), `cross_encoder_reranking` (désactivé par défaut, mode `hybrid` seulement) et `k_candidats` (candidats passés au reranker, 10 par défaut, au moins égal à `k`).
 
 ## Structure
 
@@ -27,7 +28,7 @@ Question ──► recherche lexicale (Postgres full-text + numéro exact) ─�
 ├── docker-compose.yml   # Postgres 16 + pgvector
 ├── schema.sql           # table articles, index HNSW, GIN, B-tree
 ├── ingest.py            # chargement, filtrage, embeddings, insertion
-├── search.py            # recherche lexicale, vectorielle, hybride (RRF)
+├── search.py            # recherche lexicale, vectorielle, hybride (RRF), reranking
 ├── app.py               # API FastAPI : /search et /ask
 ├── eval/
 │   ├── questions.json   # jeu de test : question, articles attendus, type
@@ -56,6 +57,10 @@ Exemple :
 ```bash
 curl -X POST http://localhost:8000/ask -H "Content-Type: application/json" \
      -d '{"question": "Quels droits pour une personne placée en garde à vue ?"}'
+
+# avec reranking par cross-encoder
+curl -X POST http://localhost:8000/ask -H "Content-Type: application/json" \
+     -d '{"question": "Quels droits pour une personne placée en garde à vue ?", "cross_encoder_reranking": true}'
 ```
 
 ## Tests
@@ -83,3 +88,4 @@ Métriques : **recall@5** (part des questions dont un article attendu figure dan
 | Lexicale | 0.44 | 0.42 | 5/5 | 1/8 | 2/5 |
 | Vectorielle | 0.89 | 0.65 | 3/5 | 8/8 | 5/5 |
 | Hybride (RRF) | 0.83 | 0.57 | 5/5 | 5/8 | 5/5 |
+| Hybride + reranking | **0.94** | **0.82** | 5/5 | 7/8 | 5/5 |S
