@@ -1,12 +1,26 @@
+from __future__ import annotations
+
+import html
 import re
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from sentence_transformers import CrossEncoder
 
 # « article 63-1 », « art. 706-73 », « l'article 144 »…
 ART_RE = re.compile(r"\bart(?:icle)?s?\.?\s*(\d+(?:-\d+)*)", re.IGNORECASE)
 
 
-def lexical(conn, question: str, k: int = 20) -> list[int]:
+def contexte_court(contexte: str | None, niveaux: int = 2) -> str:
+    """Décode les entités HTML et ne garde que les derniers niveaux de titres."""
+    if not contexte:
+        return ""
+    return " > ".join(html.unescape(contexte).split(" > ")[-niveaux:])
+
+
+def lexical(conn, question: str, k: int = 10) -> list[int]:
     ids: list[int] = []
     # 1) Correspondance exacte sur le numéro d'article cité dans la question
     nums = ART_RE.findall(question)
@@ -33,7 +47,7 @@ def lexical(conn, question: str, k: int = 20) -> list[int]:
     return ids[:k]
 
 
-def vector(conn, model, question: str, k: int = 20) -> list[int]:
+def vector(conn, model, question: str, k: int = 10) -> list[int]:
     q = model.encode(question, normalize_embeddings=True)
     rows = conn.execute(
         "SELECT id FROM articles ORDER BY embedding <=> %s LIMIT %s", (np.asarray(q), k)
@@ -50,7 +64,16 @@ def rrf(listes: list[list[int]], k: int = 60) -> list[int]:
     return sorted(scores, key=scores.get, reverse=True)
 
 
-def search(conn, model, question: str, mode: str = "hybrid", k: int = 5) -> list[dict]:
+def search(
+    conn,
+    model,
+    question: str,
+    mode: str = "hybrid",
+    k_search: int = 10,
+    reranker: CrossEncoder | None = None,
+    k_rerank: int = 5,
+    batch_size: int = 4,
+) -> list[dict]:
     if mode == "lexical":
         ids = lexical(conn, question)
     elif mode == "vector":
@@ -59,14 +82,27 @@ def search(conn, model, question: str, mode: str = "hybrid", k: int = 5) -> list
         ids = rrf([lexical(conn, question), vector(conn, model, question)])
     else:
         raise ValueError(f"mode inconnu {mode!r}")
-    ids = ids[:k]
+    ids = ids[:k_search]
     if not ids:
         return []
     rows = conn.execute(
         "SELECT id, num, contexte, texte FROM articles WHERE id = ANY(%s)", (ids,)
     ).fetchall()
     par_id = {r[0]: r for r in rows}
-    return [
+    articles = [
         {"num": par_id[i][1], "contexte": par_id[i][2], "texte": par_id[i][3]}
         for i in ids
     ]
+    if reranker is not None:
+        scores = reranker.predict(
+            [
+                (
+                    question,
+                    f"Article {art['num']}. {contexte_court(art['contexte'])}\n{art['texte']}",
+                )
+                for art in articles
+            ],
+            batch_size=batch_size,
+        )
+        return [articles[i] for i in np.argsort(scores)[::-1][:k_rerank]]
+    return articles[:k_rerank]
